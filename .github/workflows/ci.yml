@@ -1,0 +1,32 @@
+name: Build source preview
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package the public source files
+        shell: pwsh
+        run: |
+          . ./scripts/environment.ps1
+          ./scripts/bootstrap_python.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --check app/web/assets/app.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --check scripts/dev.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./tools/python/python.exe scripts/build_source_release.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git diff --check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: source-preview
+          path: dist/releases/*
+          if-no-files-found: error
+          retention-days: 14

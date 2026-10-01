@@ -1,0 +1,27 @@
+Midimidi (声轨工坊)
+Copyright 2026 CyberMoss
+
+Midimidi's original source code and documentation are licensed under the
+GNU General Public License, version 3 only (GPL-3.0-only). See LICENSE.
+The software is provided without warranty, to the extent permitted by law.
+
+Third-party components retain their own copyright and license notices.
+This project's license grants no additional rights to external model weights,
+user audio, lyrics, trademarks, or other third-party material.
+
+UtaFormatix 3
+Copyright 2020 sdercolin
+https://github.com/sdercolin/utaformatix3
+
+The six template files in app/assets were copied without modification from
+core/src/main/resources/format_templates in the supplied UtaFormatix 3 source
+snapshot. They remain licensed under Apache-2.0. Their exact upstream commit
+is not known; file fingerprints are recorded in app/assets/PROVENANCE.json.
+The original copyright notice is reproduced in licenses/UtaFormatix-LICENSE.txt;
+the full Apache license is in licenses/Apache-2.0.txt.
+
+Midimidi contains Python implementations written for this project with reference
+to UtaFormatix format behavior, GAME inference behavior and the valuetree-ts wire
+format. The upstream applications are not bundled with this source release.
+Further component details and separate model terms: THIRD_PARTY_NOTICES.md
+and MODEL_TERMS.md.

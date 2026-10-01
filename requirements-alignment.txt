@@ -1,0 +1,2 @@
+# Acoustic word/character timestamps for lyrics-to-note alignment.
+qwen-asr==0.0.6

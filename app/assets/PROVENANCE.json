@@ -1,0 +1,16 @@
+{
+  "upstream": "https://github.com/sdercolin/utaformatix3",
+  "upstream_directory": "core/src/main/resources/format_templates",
+  "copyright": "Copyright 2020 sdercolin",
+  "license": "Apache-2.0",
+  "upstream_commit": null,
+  "modifications": "None; byte-identical to the supplied upstream snapshot.",
+  "sha256": {
+    "template.ccs": "847db6ffe823270f5376e42ea28bb04564efcce4fb2dd906d736819bc4ea652b",
+    "template.musicxml": "fb5a1622761cd3c9b62f016dfa0ee81ba980a60dcf6312395f0c459cc2535a59",
+    "template.s5p": "19c958a6c18689d52f04abb8b44ada6557635437d4026820bcf627b164b1bbe2",
+    "template.tssln.json": "4c5eeaf1572f8a085109e2127149caf8d083dc38b38470ca7099d27c166ec80e",
+    "template.vprjson": "3c4a335dafa68ee79a7775d8534e4640b61c71cabca84e29e312b13385357fd1",
+    "template.vsqx": "e8620870e0179aa1fc397de3edf7701140c747516f9aff1dd25674a61d8c8638"
+  }
+}

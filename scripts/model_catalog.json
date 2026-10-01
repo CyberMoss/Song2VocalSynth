@@ -1,0 +1,61 @@
+{
+  "game": {
+    "version": "1.0.3",
+    "archive_sha256": "5b7a21e64c6310efac399f5d12838fffa70565be162436b5a4a65f290721e7d8",
+    "files": {
+      "config.json": "4d62b6d058a820e981184ea6f04605d37659c4331ee01979eb14a14be08af890",
+      "encoder.onnx": "fb00295abf8156806a3bf2477ccadc9dd6a8f464fa4ee1a65c85100ce17e36fe",
+      "segmenter.onnx": "49c20f890d02f8877be4b092fae3913ec969e9236cf0a91e661e8bf52465ffda",
+      "estimator.onnx": "2662a01e24548dc3b9f8ebc081b26947873c01eeaa573c9d0a87e7bf2a43642b",
+      "bd2dur.onnx": "6672d56b00f27a20e9bfaa92801c15e394bb520e49031d3ed2515b0a6cf27402"
+    },
+    "license": "CC-BY-NC-SA-4.0",
+    "hash_source": "Extracted from the official archive verified against the release SHA-256."
+  },
+  "alignment": {
+    "repo_id": "Qwen/Qwen3-ForcedAligner-0.6B",
+    "revision": "c7cbfc2048c462b0d63a45797104fc9db3ad62b7",
+    "license": "Apache-2.0",
+    "files": {
+      "config.json": "d616c65d46c4b90bdc651b0a0963ea932732241140f337f9bb6b0335a9c8ef09",
+      "model.safetensors": "47831d0e82f96b20e9034dba01a075ee06436654719f6a68289e49f1b65ce0e7",
+      "chat_template.json": "75a8cfca24f00de72d796fbfed6858fc9614ef3dabd8696684cc3bc03a9c58ff",
+      "generation_config.json": "948d089b23bca1d214e768d59c4438365665f52ec6d33678f4062206b3fbbb8c",
+      "merges.txt": "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5",
+      "preprocessor_config.json": "45e120a4eda2c20c5d7f2ea9354e63536bf35e27aa573fb7cdf78017b378770d",
+      "tokenizer_config.json": "3ab80063f8511deb9566e6ad438d17b7a6277fcffd52d92854112f19d36bd81c",
+      "vocab.json": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+    },
+    "hash_source": "Release-maintainer fingerprints of the locally validated pinned revision."
+  },
+  "separation": {
+    "name": "Mel-Band RoFormer (Kimberley Jensen)",
+    "repo_id": "KimberleyJSN/melbandroformer",
+    "revision": "ac9b0614ab3cd7f77219e18ba494dfd93956c348",
+    "license": "MIT",
+    "model_filename": "MelBandRoformer.ckpt",
+    "config_filename": "config_vocals_mel_band_roformer.yaml",
+    "files": {
+      "MelBandRoformer.ckpt": "87201f4d31afb5bc79993230fc49446918425574db48c01c405e44f365c7559e",
+      "config_vocals_mel_band_roformer.yaml": "87aabb300193b019159269b69d6fe5f313aae4201a22b4af6268bc2846ab2fe1"
+    },
+    "urls": {
+      "MelBandRoformer.ckpt": "https://huggingface.co/KimberleyJSN/melbandroformer/resolve/ac9b0614ab3cd7f77219e18ba494dfd93956c348/MelBandRoformer.ckpt?download=true",
+      "config_vocals_mel_band_roformer.yaml": "https://raw.githubusercontent.com/KimberleyJensen/Mel-Band-Roformer-Vocal-Model/25f44ffb55ee3c301281bba21b2d6d311cb69ae2/configs/config_vocals_mel_band_roformer.yaml"
+    },
+    "size_bytes": 913107633,
+    "file_sizes": {
+      "MelBandRoformer.ckpt": 913106900,
+      "config_vocals_mel_band_roformer.yaml": 733
+    },
+    "hash_source": "Checkpoint SHA-256 from author-hosted Hugging Face LFS metadata; config pinned to the author repository revision."
+  },
+  "separation_legacy": {
+    "license": "Unconfirmed; no weights distributed or automatically downloaded.",
+    "files": {
+      "model_bs_roformer_ep_317_sdr_12.9755.ckpt": "5b84f37e8d444c8cb30c79d77f613a41c05868ff9c9ac6c7049c00aefae115aa",
+      "model_bs_roformer_ep_317_sdr_12.9755.yaml": "2bfdd16c656bd9519aba757cc4f8834b7ede675eb1e00ec4772d74ae1c41af7f"
+    },
+    "hash_source": "Release-maintainer fingerprints of the locally tested checkpoint and config; not a grant of rights."
+  }
+}

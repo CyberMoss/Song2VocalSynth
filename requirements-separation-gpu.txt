@@ -1,0 +1,3 @@
+# NVIDIA/CUDA installation selected automatically by setup_full.bat.
+audio-separator[gpu]==0.44.3
+onnxruntime-gpu==1.27.0

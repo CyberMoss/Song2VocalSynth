@@ -1,0 +1,71 @@
+{
+  "server": {
+    "host": "127.0.0.1",
+    "port": 17835,
+    "open_browser": true
+  },
+  "paths": {
+    "output_root": "outputs",
+    "ffmpeg": "",
+    "game_repo": "references/GAME-main",
+    "game_model": "",
+    "game_onnx_dir": "models/game/GAME-1.0.3-medium-onnx",
+    "qwen_aligner_model": "models/alignment/Qwen3-ForcedAligner-0.6B",
+    "basic_pitch_repo": "references/basic-pitch-main",
+    "basic_pitch_model": "references/basic-pitch-main/basic_pitch/saved_models/icassp_2022/nmp.onnx",
+    "audio_separator": "",
+    "separation_model_dir": "models/separation-kim"
+  },
+  "separation": {
+    "backend": "auto",
+    "model_filename": "MelBandRoformer.ckpt",
+    "allow_model_download": false,
+    "dsp_fallback": false
+  },
+  "transcription": {
+    "backend": "auto",
+    "language": "zh",
+    "allow_general_fallback": false,
+    "minimum_note_ms": 100,
+    "minimum_frequency": 82.0,
+    "maximum_frequency": 1100.0,
+    "minimum_pitch_midi": 36,
+    "maximum_pitch_midi": 96,
+    "maximum_notes_per_second": 8.0,
+    "game_boundary_threshold": 0.2,
+    "game_boundary_radius_sec": 0.02,
+    "game_presence_threshold": 0.2,
+    "game_d3pm_steps": 8,
+    "game_max_segment_seconds": 20,
+    "game_min_segment_seconds": 5,
+    "silence_threshold_db": -40.0
+  },
+  "beat": {
+    "quantize_grid": "1/16",
+    "time_signature": "4/4",
+    "preview_seconds": 18,
+    "preview_vocal_lead_seconds": 2.0
+  },
+  "lyrics": {
+    "language": "auto",
+    "fill_extra_notes_with": "-"
+  },
+  "alignment": {
+    "enabled": true,
+    "minimum_text_coverage": 0.8,
+    "single_pass_seconds": 90,
+    "chunk_seconds": 45,
+    "timeout_seconds": 300,
+    "heartbeat_seconds": 10,
+    "global_audio_padding_seconds": 1.0,
+    "audio_padding_seconds": 0.35,
+    "minimum_split_ms": 45,
+    "minimum_token_ms": 80,
+    "attach_tolerance_ms": 180,
+    "phrase_gap_seconds": 0.25
+  },
+  "export": {
+    "ppq": 480,
+    "always_copy_stems": true
+  }
+}

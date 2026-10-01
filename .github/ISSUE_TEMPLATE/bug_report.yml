@@ -1,0 +1,29 @@
+name: 问题反馈
+description: 报告安装、处理或导出问题（请勿上传无再分发权限的歌曲或歌词）
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Midimidi 版本
+      placeholder: 0.3.0-alpha.1
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: 运行环境
+      description: Windows、Python、CPU/GPU 和目标歌声软件版本；不要提供账户名或完整个人路径。
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现步骤、预期结果和实际结果
+      description: 使用文字描述；只附有权公开的材料。
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostic
+    attributes:
+      label: 已脱敏的错误摘要
+      description: 删除本地用户名、路径、歌词、令牌及私人歌曲内容。不要直接粘贴全部日志。
