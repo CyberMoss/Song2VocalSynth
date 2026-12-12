@@ -75,12 +75,16 @@ class JobManager:
                         job.last_operation_error = "上次调整因服务退出中断，已保留可用结果。"
                         project = json.loads((job.paths.exports / "project.json").read_text(encoding="utf-8"))
                         job.summary = project.get("summary", job.summary)
+                        job.targets = project.get("targets", job.targets)
+                        if project.get("files"):
+                            job.files = [item for item in project["files"] if item["name"] != "project.json"]
+                            job.files.append({"name": "project.json"})
                     else:
                         job.status, job.stage = "interrupted", "任务已中断"
                         job.error = "服务在处理期间退出，可以重新处理原始歌曲。"
                     job.updated_at = _now()
+                    self._persist(job)
                 self._jobs[job.id] = job
-                self._persist(job)
             except (OSError, ValueError, TypeError, KeyError):
                 logging.getLogger(__name__).warning("Skipping unreadable job snapshot: %s", path)
 
@@ -111,10 +115,13 @@ class JobManager:
         with self._lock:
             return self.require(job_id).to_dict()
 
-    def recent(self, limit: int = 30) -> list[dict]:
+    def recent(self, limit: int = 30, *, compact: bool = False) -> list[dict]:
         with self._lock:
             jobs = sorted(self._jobs.values(), key=lambda job: job.updated_at, reverse=True)
-            return [{key: value for key, value in job.to_dict().items() if key not in {"files", "warnings", "options"}}
+            keys = ("id", "title", "status", "stage", "progress", "created_at", "updated_at", "source_name")
+            if not compact:
+                keys = tuple(f.name for f in fields(JobState) if f.name not in {"paths", "files", "warnings", "options"})
+            return [deepcopy({key: getattr(job, key) for key in keys})
                     for job in jobs[:max(1, min(limit, 100))]]
 
     def has_active_jobs(self) -> bool:
@@ -164,10 +171,10 @@ class JobManager:
                 raise ValueError("任务仍在处理，请稍后再试。")
             if self.shutdown_event.is_set():
                 raise ValueError("服务正在关闭，请重新启动后再试。")
-            previous = {key: deepcopy(getattr(job, key)) for key in ("summary", "files", "warnings")}
+            previous = {key: deepcopy(getattr(job, key)) for key in ("summary", "files", "warnings", "targets")}
             event = threading.Event()
             self._cancel_events[job_id] = event
-            self.update(job_id, status="queued", stage="等待处理", progress=0, error=None,
+            self.update(job_id, status="queued", stage="等待处理", progress=0, error=None, error_code="", stage_progress={},
                         last_operation_error=None, operation="adjustment" if preserve_result else "conversion",
                         operation_started_at=_now())
 
@@ -184,6 +191,7 @@ class JobManager:
                                     message="已保留上次成功结果，可以继续调整或下载。")
                     else:
                         self.update(job_id, status="cancelled" if cancelled else "failed",
+                                    error_code="" if cancelled else job.error_code,
                                     stage="已取消" if cancelled else "处理失败", error=None if cancelled else str(exc),
                                     message="任务已停止，可以重新处理。" if cancelled else str(exc))
 

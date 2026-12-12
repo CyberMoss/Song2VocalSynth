@@ -123,12 +123,17 @@ def _sessions(model_dir: Path):
     options = ort.SessionOptions()
     options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
     options.enable_mem_pattern = False
+    # Four sequential graphs need not keep each other's worker pools spinning.
+    options.add_session_config_entry("session.intra_op.allow_spinning", "0")
     providers = _providers(ort)
+    # GAME's segmenter samples boundaries with RandomUniform. Seed before
+    # creating each job's sessions, including retries in the same server.
+    ort.set_seed(1234)
     sessions = {
         name: ort.InferenceSession(str(model_dir / f"{name}.onnx"), options, providers=providers)
         for name in ("encoder", "segmenter", "estimator", "bd2dur")
     }
-    return sessions, providers
+    return sessions, sessions["encoder"].get_providers()
 
 
 def _is_memory_error(exc: Exception) -> bool:
@@ -313,6 +318,8 @@ def transcribe_game_onnx(
         f"使用 GAME ONNX 歌声识别（{model_dir.name}，{providers[0]}，{len(chunks)} 段）。"
     )
     raw: list[NoteEvent] = []
+    device = providers[0].removesuffix("ExecutionProvider").upper()
+    log.progress(0, len(chunks), device)
     for index, (offset, chunk) in enumerate(chunks, 1):
         log.line(f"GAME 正在识别第 {index}/{len(chunks)} 段……")
         for start, end, pitch in _infer_chunk_adaptive(
@@ -338,6 +345,7 @@ def transcribe_game_onnx(
                     source="game-onnx",
                 )
             )
+        log.progress(index, len(chunks), device)
     minimum = float(settings.get("minimum_note_ms", 100))
     notes = clean_note_events(raw, minimum)
     if not notes:

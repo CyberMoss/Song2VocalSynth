@@ -17,6 +17,7 @@ class PipelineLog:
         log_dir: Path,
         on_line: Callable[[str], None] | None = None,
         append: bool = False,
+        on_progress: Callable[[int, int, str], None] | None = None,
     ):
         self.log_dir = log_dir
         self.log_dir.mkdir(parents=True, exist_ok=True)
@@ -27,9 +28,14 @@ class PipelineLog:
         self._errors: list[dict] = self._load_list(self.errors_path) if append else []
         self._lock = threading.Lock()
         self._on_line = on_line
+        self._on_progress = on_progress
         if not append or not self.log_path.exists():
             self.log_path.write_text("", encoding="utf-8")
         self._flush_json()
+
+    def progress(self, done: int, total: int, device: str) -> None:
+        if self._on_progress is not None:
+            self._on_progress(done, total, device)
 
     @staticmethod
     def _load_list(path: Path) -> list[dict]:

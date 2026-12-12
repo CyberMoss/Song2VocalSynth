@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
 from app.config import resolve_path
+from app.jobs import JobCancelled
 from app.models import NoteEvent, TranscriptionResult, midi_pitch_name
 from app.services.runlog import PipelineLog
 
@@ -604,6 +605,8 @@ def transcribe_audio(
                 raise RuntimeError("识别结果中异常音域音符过多，疑似人声分离质量不足。")
             result.warnings = warnings + result.warnings
             return result
+        except JobCancelled:
+            raise
         except Exception as exc:
             warning = f"{backend} 不可用：{exc}"
             warnings.append(warning)

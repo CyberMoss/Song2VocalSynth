@@ -12,7 +12,10 @@ from array import array
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+import numpy as np
+
 from app.config import ROOT, find_executable, resolve_path
+from app.jobs import JobCancelled
 from app.models import BeatAnalysisResult, BeatCandidate, SeparationResult
 from app.services.runlog import PipelineLog
 
@@ -200,6 +203,35 @@ def _validate_separated_stems(source: Path, vocals: Path, instrumental: Path) ->
                 raise RuntimeError(f"人声分离生成的{label}文件时长异常。")
 
 
+def _track_separation(separator: Any, source: Path, log: PipelineLog):
+    """Observe forward passes on this RoFormer instance, leaving other jobs untouched."""
+    instance = getattr(separator, "model_instance", None)
+    device = str(separator.torch_device).split(":")[0].upper()
+    if not getattr(instance, "is_roformer", False):
+        log.progress(0, 0, device)
+        return None
+    # audio-separator 0.44.3 uses MDXC overlap as a stride in seconds and
+    # switches to the user segment size for files shorter than ten seconds.
+    with wave.open(str(source), "rb") as reader:
+        frames, rate = reader.getnframes(), reader.getframerate()
+    data = instance.model_data_cfgdict
+    short = frames < rate * 10 or instance.override_model_segment_size
+    size = instance.segment_size if short else data.inference.dim_t
+    chunk = int(getattr(data.model, "stft_hop_length", None) or data.audio.hop_length) * (int(size) - 1)
+    stride = int(instance.overlap * data.audio.sample_rate)
+    step = min(chunk, stride) if stride > 0 else chunk
+    total = math.ceil(frames / max(1, step))
+    done = 0
+    log.progress(done, total, device)
+
+    def completed(_module, _inputs, _output):
+        nonlocal done
+        done += 1
+        log.progress(done, total, device)
+
+    return instance.model_run.register_forward_hook(completed)
+
+
 def _separate_with_api(
     input_wav: Path,
     output_dir: Path,
@@ -216,14 +248,21 @@ def _separate_with_api(
         model_file_dir=str(model_dir),
         output_dir=str(output_dir),
         output_format="WAV",
-        use_autocast=True,
+        use_autocast=False,
         log_level=logging.WARNING,
     )
+    # CPU BF16 emulation can be drastically slower than native float32.
+    separator.use_autocast = separator.torch_device.type == "cuda"
     separator.load_model(model_filename=model_name)
-    produced = separator.separate(
-        str(input_wav),
-        {"Vocals": "vocals", "Instrumental": "instrumental", "Other": "instrumental"},
-    )
+    handle = _track_separation(separator, input_wav, log)
+    try:
+        produced = separator.separate(
+            str(input_wav),
+            {"Vocals": "vocals", "Instrumental": "instrumental", "Other": "instrumental"},
+        )
+    finally:
+        if handle is not None:
+            handle.remove()
     vocals, instrumental = _find_stems(output_dir, produced or ())
     if not vocals or not instrumental:
         raise RuntimeError("audio-separator 已结束，但没有同时找到人声和伴奏输出。")
@@ -245,9 +284,8 @@ def _pcm16_rms(path: Path) -> float:
             if reader.getsampwidth() != 2:
                 return 0.0
             while frames := reader.readframes(65536):
-                samples = array("h")
-                samples.frombytes(frames)
-                sum_squares += sum(value * value for value in samples)
+                samples = np.frombuffer(frames, dtype="<i2")
+                sum_squares += int(np.square(samples, dtype=np.int64).sum())
                 count += len(samples)
     except (OSError, wave.Error):
         return 0.0
@@ -335,6 +373,8 @@ def separate_audio(
                     backend="audio-separator-api",
                     model_name=model_name,
                 )
+            except JobCancelled:
+                raise
             except Exception as exc:
                 api_error = exc
                 log.line(f"audio-separator Python API 不可用：{exc}", "WARNING")
@@ -520,15 +560,15 @@ def generate_preview_click(
     except (OSError, wave.Error) as exc:
         raise RuntimeError(f"无法读取节拍预览源音频：{source}（{exc}）") from exc
 
-    samples = array("h")
-    samples.frombytes(frames)
-    if sys.byteorder != "little":
-        samples.byteswap()
-    for index, value in enumerate(samples):
-        samples[index] = _clip_pcm16(value * 0.55)
+    # Preserve the original round-to-even mix. Work in blocks to bound the
+    # temporary float buffer even for a 60-second stereo preview.
+    samples = np.frombuffer(frames, dtype="<i2").copy().reshape(-1, channels)
+    for offset in range(0, len(samples), 65536):
+        block = samples[offset:offset + 65536]
+        block[:] = np.rint(block * 0.55)
 
     segment_start = start_frame / sample_rate
-    segment_end = segment_start + (len(samples) / channels / sample_rate)
+    segment_end = segment_start + len(samples) / sample_rate
     # Use the exact constant-tempo grid used by apply_timing/export_midi.
     # Detector beat_times are observations, not the exported tempo map.
     interval = 60.0 / beat.bpm
@@ -538,23 +578,17 @@ def generate_preview_click(
     beats_per_bar = max(1, int(beat.time_signature.split("/")[0]))
 
     click_frames = max(1, round(0.035 * sample_rate))
+    offsets = np.arange(click_frames, dtype=np.float64)
+    envelope = 1.0 - offsets / click_frames
+    clicks = {strong: (level * envelope * np.sin(2 * math.pi * hz * offsets / sample_rate))[:, None]
+              for strong, level, hz in [(True, 14000, 1320), (False, 9000, 880)]}
     for beat_index, beat_time in indexed_beats:
         local_frame = round((beat_time - segment_start) * sample_rate)
         is_downbeat = round((beat_time - beat.downbeat_sec) / interval) % beats_per_bar == 0
-        frequency = 1_320.0 if is_downbeat else 880.0
-        amplitude = 14_000 if is_downbeat else 9_000
-        for offset in range(click_frames):
-            frame_index = local_frame + offset
-            if frame_index < 0 or frame_index * channels >= len(samples):
-                continue
-            envelope = 1.0 - offset / click_frames
-            click = amplitude * envelope * math.sin(2.0 * math.pi * frequency * offset / sample_rate)
-            for channel in range(channels):
-                sample_index = frame_index * channels + channel
-                samples[sample_index] = _clip_pcm16(samples[sample_index] + click)
-
-    if sys.byteorder != "little":
-        samples.byteswap()
+        start, end = max(0, local_frame), min(len(samples), local_frame + click_frames)
+        if start < end:
+            mixed = samples[start:end] + clicks[is_downbeat][start - local_frame:end - local_frame]
+            samples[start:end] = np.clip(np.rint(mixed), -32768, 32767)
     with wave.open(str(destination), "wb") as writer:
         writer.setnchannels(channels)
         writer.setsampwidth(2)

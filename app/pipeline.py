@@ -1,21 +1,22 @@
 from __future__ import annotations
 
+import difflib
 import json
 import math
+import os
 import shutil
-import difflib
 from contextlib import nullcontext
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from datetime import datetime
 from pathlib import Path
-from tempfile import mkdtemp
 from typing import Any, Callable
 from urllib.parse import quote
+from uuid import uuid4
 
 from app.adapters.audio import analyze_beats, generate_preview_click, normalize_audio, separate_audio
 from app.adapters.transcription import transcribe_audio
 from app.config import ROOT
-from app.jobs import JobManager
+from app.jobs import JobCancelled, JobManager
 from app.models import BeatAnalysisResult, BeatCandidate, JobState, LyricDocument, NoteEvent
 from app.services.export_formats import (
     export_legacy_ust,
@@ -79,7 +80,19 @@ class VocalMidiPipeline:
     def _stage(self, job: JobState, progress: int, stage: str, message: str = "") -> None:
         if self.manager:
             self.manager.checkpoint(job.id)
-        self._update(job, status="running", progress=progress, stage=stage, message=message)
+        self._update(job, status="running", progress=progress, stage=stage, message=message, stage_progress={})
+
+    def _progress(self, job: JobState, done: int, total: int, device: str) -> None:
+        stages = {"拆分人声与伴奏": (18, 43), "提取演唱旋律": (56, 75)}
+        stage = job.stage
+        if self.manager:
+            self.manager.checkpoint(job.id)
+        if stage not in stages:
+            return
+        start, end = stages[stage]
+        done = max(0, min(done, total))
+        self._update(job, progress=start + (end - start) * done // max(1, total),
+                     stage_progress={"done": done, "total": total, "device": device})
 
     def run(
         self,
@@ -92,7 +105,8 @@ class VocalMidiPipeline:
         if not job.paths:
             raise RuntimeError("任务目录尚未创建。")
         paths = job.paths
-        log = PipelineLog(paths.logs, on_line=lambda line: self._update(job, message=line[-500:]))
+        log = PipelineLog(paths.logs, on_line=lambda line: self._update(job, message=line[-500:]),
+                          on_progress=lambda *args: self._progress(job, *args))
         try:
             (paths.root / "config.snapshot.json").write_text(
                 json.dumps(self.config, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -181,25 +195,46 @@ class VocalMidiPipeline:
             }
             self._finish_export(job, transcription.notes, beats, lyrics, metadata, log)
             log.line("任务处理完成。")
+        except JobCancelled:
+            raise
         except Exception as exc:
             user_message = str(exc) or "处理时发生未知错误。"
             log.exception(user_message, exc)
-            self._update(job, files=self._file_manifest(job))
+            code = {"读取歌曲": "audio", "拆分人声与伴奏": "separation", "提取演唱旋律": "melody",
+                    "填入歌词": "alignment", "生成目标文件": "export"}.get(job.stage, "conversion")
+            self._update(job, files=self._file_manifest(job), error_code=code)
             raise RuntimeError(user_message) from exc
 
     def validate_adjustment(self, job: JobState, request: dict[str, Any]) -> None:
         if not job.paths:
             raise ValueError("任务目录不存在。")
         project = json.loads((job.paths.exports / "project.json").read_text(encoding="utf-8"))
-        self._prepare_adjustment(project, request)
+        self._prepare_adjustment(project, request, job.paths.analysis)
 
-    def _prepare_adjustment(self, project: dict, request: dict):
+    def _prepare_adjustment(self, project: dict, request: dict, analysis_dir: Path):
         notes = self._notes_from_project(project)
         beats = self._beats_from_project(project)
         lyrics = self._lyrics_from_project(project)
         action = request.get("action")
-        if action not in {"preview", "quantize", "lyrics"}:
+        if action == "undo":
+            previous = project.pop("previous_beat", None)
+            if not previous:
+                raise ValueError("没有可以撤销的节拍修改。")
+            beats = self._beats_from_project(previous)
+            project["timing"]["grid"] = previous["grid"]
+        elif action not in {"preview", "lyrics", "targets"}:
+            project["previous_beat"] = {"beat": project["beat"], "grid": project["timing"]["grid"]}
+        if action == "reset" and any(item.label == "自定义" for item in beats.candidates[:3]):
+            # Older releases edited detected candidates in-place. The initial analysis is immutable.
+            source = analysis_dir / "candidates.json"
+            if source.is_file():
+                beats = self._beats_from_project({"beat": json.loads(source.read_text(encoding="utf-8"))})
+            elif beats.candidates[0].label == "自定义":
+                raise ValueError("原始节拍分析文件不可用，无法恢复原速。")
+        if action not in {"preview", "quantize", "lyrics", "targets", "undo"}:
             self._apply_beat_request(beats, request, float(project.get("summary", {}).get("preview_start_sec", 0)))
+        if action == "targets":
+            project["targets"] = request["targets"]
         if action == "quantize":
             grid = request.get("grid")
             if grid not in {"none", "1/8", "1/16", "1/32"}:
@@ -248,21 +283,25 @@ class VocalMidiPipeline:
         log = PipelineLog(job.paths.logs, append=True)
         try:
             project = json.loads((job.paths.exports / "project.json").read_text(encoding="utf-8"))
-            notes, beats, lyrics = self._prepare_adjustment(project, request)
+            notes, beats, lyrics = self._prepare_adjustment(project, request, job.paths.analysis)
             grid = str(project.get("timing", {}).get("grid", "1/16"))
             ppq = int(project.get("timing", {}).get("ppq", 480))
-            project["timing"] = apply_timing(notes, beats.selected, grid, ppq)
-            project["beat"] = beats.to_dict()
-            project["notes"] = [note.to_dict() for note in notes]
+            action = request["action"]
+            if action not in {"preview", "lyrics", "targets"}:
+                project["timing"] = apply_timing(notes, beats.selected, grid, ppq)
+                project["beat"] = beats.to_dict()
+            if action not in {"preview", "targets"}:
+                project["notes"] = [note.to_dict() for note in notes]
             self._stage(job, 85, "重新导出", "正在更新试听与工程文件，上一版结果会保留到更新成功。")
-            self._finish_export(job, notes, beats, lyrics, project, log, adjusted=True)
-            log.line("节拍调整与重新导出完成。")
+            self._finish_export(job, notes, beats, lyrics, project, log, adjustment=action)
+            log.line("试听片段更新完成。" if action == "preview" else "重新导出完成。")
         except Exception as exc:
             log.exception(str(exc), exc)
             raise
 
-    def _finish_export(self, job, notes, beats, lyrics, metadata, log, adjusted=False):
+    def _finish_export(self, job, notes, beats, lyrics, metadata, log, adjustment=None):
         assert job.paths
+        metadata.setdefault("targets", job.targets)
         summary = self._summary(notes, beats, lyrics, metadata.get("separation", {}).get("backend", ""),
                                 metadata.get("transcription", {}).get("backend", ""))
         alignment = metadata.get("lyric_alignment", {})
@@ -271,10 +310,13 @@ class VocalMidiPipeline:
         preview = metadata.setdefault("preview", {"start_sec": self._preview_start(notes, beats.duration_sec),
                                                   "seconds": self.config.get("beat", {}).get("preview_seconds", 18)})
         summary.update(preview_start_sec=preview["start_sec"], preview_seconds=preview["seconds"],
+                       can_undo=bool(metadata.get("previous_beat")), edited=bool(metadata.get("lyrics_manually_edited")),
                        duration_sec=beats.duration_sec, quantize_grid=metadata["timing"]["grid"],
                        unmatched_tokens=lyrics.unmatched_tokens, export_revision=datetime.now().isoformat(timespec="microseconds"))
         metadata["summary"] = summary
-        directory = Path(mkdtemp(prefix=".export-stage-", dir=job.paths.root))
+        # Inherit the job folder's Windows ACL when the staged directory is published.
+        directory = job.paths.root / (".export-stage-" + uuid4().hex)
+        directory.mkdir()
         staging, previous = directory / "next", directory / "previous"
         root = job.paths.root.resolve()
         if any(not path.resolve().is_relative_to(root) for path in
@@ -282,8 +324,18 @@ class VocalMidiPipeline:
             raise ValueError("导出路径必须位于当前任务目录内。")
         committed = False
         try:
-            self._write_exports(job, notes, beats, lyrics, metadata, job.paths.stems / "vocals.wav",
-                                job.paths.stems / "instrumental.wav", log, exports=staging)
+            staging.mkdir()
+            if adjustment == "preview":
+                unchanged = {item["name"] for item in job.files} - {"preview_click.wav", "project.json"}
+                for old in job.paths.exports.iterdir():
+                    if old.name in unchanged and old.is_file() and not old.is_symlink():
+                        self._reuse_export(old, staging / old.name)
+                source = job.paths.stems / "vocals.wav"
+                self._write_preview(source if source.is_file() else job.paths.stems / "instrumental.wav",
+                                    staging, beats, metadata, log)
+            else:
+                self._write_exports(job, notes, beats, lyrics, metadata, job.paths.stems / "vocals.wav",
+                                    job.paths.stems / "instrumental.wav", log, exports=staging, reuse=bool(adjustment))
             manifest = self._file_manifest(job, staging)
             metadata["files"] = [{k: v for k, v in item.items() if k != "url"} for item in manifest]
             self._write_project(staging / "project.json", metadata)
@@ -294,9 +346,9 @@ class VocalMidiPipeline:
                     job.paths.exports.replace(previous)
                 try:
                     staging.replace(job.paths.exports)
-                    self._update(job, status="completed", stage="已重新导出" if adjusted else "处理完成",
+                    self._update(job, status="completed", stage="已重新导出" if adjustment else "处理完成",
                                  progress=100, message="全部文件已经生成，可以试听或下载。", error=None,
-                                 last_operation_error=None, summary=summary, files=manifest)
+                                 last_operation_error=None, summary=summary, files=manifest, targets=metadata["targets"])
                     committed = True
                 except Exception:
                     if job.paths.exports.exists():
@@ -310,6 +362,14 @@ class VocalMidiPipeline:
             if committed or not previous.exists():
                 if directory.resolve().is_relative_to(root):
                     shutil.rmtree(directory, ignore_errors=True)
+
+    @staticmethod
+    def _reuse_export(source: Path, target: Path) -> None:
+        """Only link unchanged published files across the atomic directory swap."""
+        try:
+            os.link(source, target)
+        except OSError:
+            shutil.copy2(source, target)
 
     @staticmethod
     def _save_beats(analysis_dir: Path, beats: BeatAnalysisResult) -> None:
@@ -331,6 +391,7 @@ class VocalMidiPipeline:
         instrumental_path: Path,
         log: PipelineLog,
         exports: Path | None = None,
+        reuse: bool = False,
     ) -> None:
         assert job.paths
         exports = exports or job.paths.exports
@@ -346,7 +407,7 @@ class VocalMidiPipeline:
         export_midi(exports / "lyric.mid", notes, bpm, signature, ppq, True, True, title)
         export_notes_csv(exports / "notes.csv", notes)
 
-        targets = set(job.targets)
+        targets = set(metadata["targets"])
         if "all" in targets:
             targets.update(
                 ("midi", "utau", "vocaloid", "synthv", "cevio", "ace", "deepvocal", "voisona", "musicxml")
@@ -354,9 +415,16 @@ class VocalMidiPipeline:
         if "utau" in targets:
             export_ustx(exports / f"{title}.ustx", notes, bpm, signature, ppq, True, True, title)
             legacy_path = exports / f"{title}_legacy.ust"
-            if not export_legacy_ust(legacy_path, notes, bpm, signature, ppq, True, True, title):
+            try:
+                title.encode("cp932")
+                ust_title = title
+            except UnicodeEncodeError:
+                ust_title = "Vocal"
+            if not export_legacy_ust(legacy_path, notes, bpm, signature, ppq, True, True, ust_title):
                 legacy_path.unlink(missing_ok=True)
                 self._warning(job, "歌词无法用经典 UTAU 的 Shift-JIS 无损保存；已只生成 UTF-8 USTX。")
+            elif title != ust_title:
+                self._warning(job, "工程名无法写入经典 UST，已在该文件内使用 Vocal，原文件名保持不变。")
         if "synthv" in targets:
             export_svp(exports / f"{title}.svp", notes, bpm, signature, ppq, True, True, title)
             export_s5p(exports / f"{title}.s5p", notes, bpm, signature, ppq, True, True, title)
@@ -383,7 +451,10 @@ class VocalMidiPipeline:
             export_tssln(exports / f"{title}.tssln", notes, bpm, signature, ppq, True, True, title)
 
         for source, name in ((vocals_path, "vocals.wav"), (instrumental_path, "instrumental.wav")):
-            if source.exists() and source.resolve() != (exports / name).resolve():
+            old = job.paths.exports / name
+            if reuse and old.is_file() and not old.is_symlink():
+                self._reuse_export(old, exports / name)
+            elif source.exists() and source.resolve() != (exports / name).resolve():
                 shutil.copy2(source, exports / name)
 
         # The preview is meant to verify vocal timing.  Using the instrumental
@@ -392,16 +463,16 @@ class VocalMidiPipeline:
         # is unavailable.
         preview_source = vocals_path if vocals_path.exists() else instrumental_path
         if preview_source.exists():
-            self.dependencies.preview(
-                preview_source,
-                exports / "preview_click.wav",
-                beats.selected,
-                {**self.config, "beat": {**self.config.get("beat", {}), "preview_seconds": metadata["preview"]["seconds"]}},
-                log,
-                metadata["preview"]["start_sec"],
-            )
-        self._write_project(exports / "project.json", metadata)
+            self._write_preview(preview_source, exports, beats, metadata, log)
         self._write_readme(exports / "README.txt", job, notes, beats, lyrics, metadata)
+
+    def _write_preview(self, source, exports, beats, metadata, log):
+        preview = metadata["preview"]
+        self.dependencies.preview(
+            source, exports / "preview_click.wav", beats.selected,
+            {**self.config, "beat": {**self.config.get("beat", {}), "preview_seconds": preview["seconds"]}},
+            log, preview["start_sec"],
+        )
 
     def _preview_start(self, notes: list[NoteEvent], duration: float) -> float:
         if not notes or duration <= 20:
@@ -426,7 +497,7 @@ class VocalMidiPipeline:
         text = "\n".join(
             (
                 f"任务：{job.title}",
-                f"目标：{', '.join(job.targets)}",
+                f"目标：{', '.join(metadata['targets'])}",
                 f"人声分离：{metadata.get('separation', {}).get('backend', '')}",
                 f"旋律识别：{metadata.get('transcription', {}).get('backend', '')}",
                 f"推测速度：{beats.selected.bpm:.3f} BPM",
@@ -460,7 +531,7 @@ class VocalMidiPipeline:
         }
         result = []
         for path in sorted(folder.iterdir(), key=lambda item: item.name.lower()):
-            if not path.is_file():
+            if path.is_symlink() or not path.is_file():
                 continue
             suffix = path.suffix.lower()
             kind = {
@@ -571,14 +642,15 @@ class VocalMidiPipeline:
         preview_start_sec: float = 0.0,
     ) -> None:
         action = str(request.get("action", ""))
-        if action == "candidate":
-            index = int(request.get("index", 0))
+        if action in {"candidate", "reset"}:
+            index = 0 if action == "reset" else int(request.get("index", 0))
             if not 0 <= index < len(beats.candidates):
                 raise ValueError("所选节拍方案不存在。")
             beats.selected_index = index
             return
 
-        selected = beats.selected
+        # Keep all detected candidates intact.
+        selected = replace(beats.selected)
         if action == "half":
             selected.bpm = max(20.0, selected.bpm / 2.0)
         elif action == "double":
@@ -625,3 +697,13 @@ class VocalMidiPipeline:
             if selected.first_beat_sec + index * interval <= beats.duration_sec + 1e-6
         ]
         selected.label = "自定义"
+        if beats.candidates[-1].label == "自定义" and len(beats.candidates) > 1:
+            beats.candidates.pop()
+        for index, candidate in enumerate(beats.candidates):
+            if (abs(candidate.bpm - selected.bpm) < 0.0002
+                    and abs(candidate.first_beat_sec - selected.first_beat_sec) < 1e-6
+                    and abs(candidate.downbeat_sec - selected.downbeat_sec) < 1e-6):
+                beats.selected_index = index
+                return
+        beats.selected_index = len(beats.candidates)
+        beats.candidates.append(selected)

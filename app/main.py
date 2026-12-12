@@ -5,13 +5,14 @@ import threading
 import zipfile
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+from uuid import uuid4
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StrictBool
-from typing import Literal
+from starlette.background import BackgroundTask
 
 from app import __version__
 from app.config import ROOT, load_config, public_settings
@@ -59,11 +60,22 @@ def _job_payload(job_id: str) -> dict[str, Any]:
     payload["log_url"] = f"/api/jobs/{job.id}/log"
     if job.paths:
         # Rebuild URLs for restored tasks, including snapshots from older versions.
-        if job.status not in ACTIVE_STATUSES:
-            payload["files"] = pipeline._file_manifest(job)
+        if payload["status"] not in ACTIVE_STATUSES:
+            try:
+                published = {item["name"] for item in payload["files"]}
+                payload["files"] = [item for item in pipeline._file_manifest(job) if item["name"] in published]
+            except OSError:
+                payload["files"] = []
+            if payload["status"] == "completed" and not any(f["name"] == "project.json" for f in payload["files"]):
+                payload["result_unavailable"] = True
+                payload["files"] = []
         log_path = job.paths.logs / "pipeline.log"
-        if log_path.exists():
-            payload["log_text"] = log_path.read_text(encoding="utf-8", errors="replace")[-20000:]
+        try:
+            with log_path.open("rb") as log:
+                log.seek(max(0, log.seek(0, 2) - 60000))
+                payload["log_text"] = log.read().decode("utf-8", errors="replace")[-20000:]
+        except OSError:
+            payload["log_text"] = ""
     preview = next((item for item in payload["files"] if item.get("name") == "preview_click.wav"), None)
     if preview:
         payload["preview_url"] = preview["url"]
@@ -197,13 +209,13 @@ async def create_job(
                 handle.write(chunk)
     except Exception:
         input_path.unlink(missing_ok=True)
-        manager.update(job.id, status="failed", stage="上传失败", error="音频未完整上传，请重新选择文件。")
+        manager.update(job.id, status="failed", stage="上传失败", error_code="audio", error="音频未完整上传，请重新选择文件。")
         raise
     finally:
         await audio.close()
     if size == 0:
         input_path.unlink(missing_ok=True)
-        manager.update(job.id, status="failed", stage="上传失败", error="上传的音频文件是空的。")
+        manager.update(job.id, status="failed", stage="上传失败", error_code="audio", error="上传的音频文件是空的。")
         raise HTTPException(status_code=422, detail="上传的音频文件是空的。")
     (job.paths.input / "lyrics.txt").write_text(lyrics, encoding="utf-8")
     manager.submit(job.id, pipeline.run, input_path, lyrics, "lyrics.txt", lyric_language)
@@ -211,8 +223,8 @@ async def create_job(
 
 
 @app.get("/api/jobs")
-def recent_jobs(limit: int = 30) -> dict[str, Any]:
-    return {"jobs": manager.recent(limit)}
+def recent_jobs(limit: int = 30, compact: bool = False) -> dict[str, Any]:
+    return {"jobs": manager.recent(limit, compact=compact)}
 
 
 @app.post("/api/jobs/{job_id}/cancel", status_code=202)
@@ -258,15 +270,34 @@ def get_waveform(job_id: str) -> dict[str, Any]:
     return waveform(source)
 
 
+@app.get("/api/jobs/{job_id}/input-settings")
+def input_settings(job_id: str) -> dict[str, Any]:
+    job = _require_job(job_id)
+    assert job.paths
+    try:
+        lyrics = (job.paths.input / "lyrics.txt").read_text(encoding="utf-8")
+    except FileNotFoundError:
+        lyrics = ""
+    except OSError as exc:
+        raise HTTPException(status_code=409, detail="原歌词文件暂时不可用。") from exc
+    return {"lyrics": lyrics, "targets": job.targets, "options": job.options}
+
+
 @app.get("/api/jobs/{job_id}/notes")
-def get_notes(job_id: str, offset: int = 0, limit: int = 40, q: str = "") -> dict[str, Any]:
+def get_notes(job_id: str, offset: int = 0, limit: int = 40, q: str = "", compact: bool = False) -> dict[str, Any]:
     job = _require_job(job_id)
     assert job.paths
     project_path = job.paths.exports / "project.json"
-    if not project_path.is_file():
-        raise HTTPException(status_code=409, detail="工程尚未生成。")
-    project = json.loads(project_path.read_text(encoding="utf-8"))
+    try:
+        project = json.loads(project_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail="工程文件暂时不可读，请检查文件或稍后重试。") from exc
     notes = project.get("notes", [])
+    if compact:
+        # Cache one small index client-side for paging and draft-aware search.
+        fields = ("id", "start_sec", "end_sec", "pitch_midi", "pitch_name", "lyric")
+        return {"notes": [{key: note.get(key) for key in fields} for note in notes],
+                "unmatched_tokens": project.get("lyrics", {}).get("unmatched_tokens", [])}
     if q:
         notes = [note for note in notes if q.casefold() in str(note.get("lyric", "")).casefold()]
     offset, limit = max(0, offset), max(1, min(100, limit))
@@ -285,17 +316,24 @@ def list_files(job_id: str) -> dict[str, Any]:
     return {"files": payload["files"]}
 
 
+def _check_revision(job, revision: str | None) -> None:
+    if job.status in ACTIVE_STATUSES or (revision and revision != job.summary.get("export_revision")):
+        raise HTTPException(status_code=409, detail="工程已更新或正在处理，请刷新后重试。")
+
+
 @app.get("/api/jobs/{job_id}/files/{filename:path}")
-def get_file(job_id: str, filename: str) -> FileResponse:
-    try:
-        job = manager.require(job_id)
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail="没有找到这个任务。") from exc
+def get_file(job_id: str, filename: str, revision: str | None = None) -> FileResponse:
+    job = _require_job(job_id)
+    _check_revision(job, revision)
     assert job.paths
-    exports = job.paths.exports.resolve()
-    candidate = (exports / filename).resolve()
-    if candidate.parent != exports or not candidate.is_file():
-        raise HTTPException(status_code=404, detail="没有找到这个导出文件。")
+    try:
+        exports = job.paths.exports.resolve()
+        candidate = exports / filename
+        if (candidate.is_symlink() or candidate.resolve().parent != exports or not candidate.is_file()
+                or filename not in {item["name"] for item in job.files}):
+            raise HTTPException(status_code=404, detail="没有找到这个导出文件。")
+    except OSError as exc:
+        raise HTTPException(status_code=409, detail="无法读取导出目录，请检查文件权限。") from exc
     return FileResponse(candidate, filename=candidate.name)
 
 
@@ -311,24 +349,45 @@ def get_log(job_id: str) -> PlainTextResponse:
     return PlainTextResponse(text, media_type="text/plain; charset=utf-8")
 
 
+@app.get("/api/jobs/{job_id}/diagnostics")
+def diagnostics(job_id: str) -> JSONResponse:
+    """Allow-list technical values. Raw logs and settings can contain user paths."""
+    job = manager.snapshot(_require_job(job_id).id)
+    summary = job["summary"]
+    payload = {"version": __version__, "status": job["status"], "progress": job["progress"],
+               "error_code": job["error_code"], "stage_progress": job["stage_progress"],
+               "targets": job["targets"], "warnings": len(job["warnings"]),
+               "summary": {key: summary.get(key) for key in ("note_count", "lyric_token_count",
+                           "unmatched_lyric_count", "separation_backend", "transcription_backend",
+                           "lyric_alignment_backend", "quantize_grid")}}
+    return JSONResponse(payload, headers={"Content-Disposition": 'attachment; filename="midimidi-diagnostics.json"'})
+
+
 @app.get("/api/jobs/{job_id}/download")
-def download_job(job_id: str) -> FileResponse:
-    try:
-        job = manager.require(job_id)
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail="没有找到这个任务。") from exc
+def download_job(job_id: str, revision: str | None = None) -> FileResponse:
+    job = _require_job(job_id)
+    _check_revision(job, revision)
     assert job.paths
-    files = [path for path in job.paths.exports.iterdir() if path.is_file()]
-    if not files:
-        raise HTTPException(status_code=409, detail="这个任务还没有可下载的文件。")
-    archive = job.paths.root / f"{job.title}_导出.zip"
-    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as bundle:
-        for path in files:
-            bundle.write(path, arcname=path.name)
-        for extra in (job.paths.logs / "pipeline.log", job.paths.logs / "errors.json", job.paths.root / "config.snapshot.json"):
-            if extra.exists():
-                bundle.write(extra, arcname=f"diagnostics/{extra.name}")
-    return FileResponse(archive, filename=archive.name, media_type="application/zip")
+    revision = job.summary.get("export_revision")
+    archive = job.paths.root / f".download-{uuid4().hex}.zip"
+    try:
+        published = {item["name"] for item in job.files}
+        files = [path for path in job.paths.exports.iterdir()
+                 if path.name in published and not path.is_symlink() and path.is_file()]
+        if not files or not any(path.name == "project.json" for path in files):
+            raise HTTPException(status_code=409, detail="这个任务还没有可下载的文件。")
+        with zipfile.ZipFile(archive, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=1) as bundle:
+            for path in files:
+                method = zipfile.ZIP_STORED if path.suffix.lower() == ".wav" else zipfile.ZIP_DEFLATED
+                bundle.write(path, arcname=path.name, compress_type=method)
+        _check_revision(job, revision)
+        return FileResponse(archive, filename=f"{job.title}_导出.zip", media_type="application/zip",
+                            background=BackgroundTask(archive.unlink, missing_ok=True))
+    except Exception as exc:
+        archive.unlink(missing_ok=True)
+        if isinstance(exc, OSError):
+            raise HTTPException(status_code=409, detail="无法打包结果，请检查磁盘空间和目录权限。") from exc
+        raise
 
 
 @app.post("/api/jobs/{job_id}/beat-adjustment", status_code=202)
@@ -342,6 +401,11 @@ def adjust_beat(job_id: str, request: dict[str, Any]) -> dict[str, Any]:
             raise HTTPException(status_code=404, detail="没有找到这个任务。") from exc
         if job.status != "completed":
             raise HTTPException(status_code=409, detail="任务完成后才能调整节拍。")
+        _check_revision(job, request.get("revision"))
+        if request.get("action") == "targets":
+            # Add formats without removing any of the user's existing exports.
+            added = _parse_targets(json.dumps(request.get("targets")))
+            request["targets"] = list(dict.fromkeys([*job.targets, *added]))
         try:
             pipeline.validate_adjustment(job, request)
         except (ValueError, TypeError, KeyError, OverflowError) as exc:

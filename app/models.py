@@ -151,6 +151,8 @@ class JobState:
     operation: str = "conversion"
     operation_started_at: str = ""
     last_operation_error: str | None = None
+    stage_progress: dict[str, Any] = field(default_factory=dict)
+    error_code: str = ""
     paths: JobPaths | None = field(default=None, repr=False)
 
     def to_dict(self) -> dict[str, Any]:

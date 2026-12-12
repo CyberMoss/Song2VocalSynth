@@ -4,15 +4,50 @@ import importlib.util
 import json
 import platform
 import sys
+from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
 
-import _bootstrap
+if __package__:
+    from ._bootstrap import ROOT
+else:
+    from _bootstrap import ROOT
 
 
-ROOT = Path(__file__).resolve().parents[1]
+def can_reuse_core(requirements: Path, environment: Path) -> bool:
+    """Check pins, dependencies and selected extras locally before falling back to setup."""
+    try:
+        from packaging.requirements import Requirement
+
+        lines = requirements.read_text(encoding="utf-8-sig").splitlines()
+        pending = [Requirement(line) for line in lines if line.strip() and not line.lstrip().startswith("#")]
+        checked = set()
+        if not pending:
+            return False
+        while pending:
+            req = pending.pop()
+            package = distribution(req.name)
+            if (req.url or not req.specifier.contains(package.version, prereleases=True)
+                    or not Path(package.locate_file("")).resolve().is_relative_to(environment.resolve())):
+                return False
+            key = (req.name.lower(), frozenset(req.extras))
+            if key in checked:
+                continue
+            checked.add(key)
+            for item in package.requires or ():
+                child = Requirement(item)
+                if not child.marker or any(child.marker.evaluate({"extra": extra}) for extra in req.extras | {""}):
+                    pending.append(child)
+        return True
+    except (ImportError, OSError, ValueError, PackageNotFoundError):
+        return False
 
 
 def main() -> int:
+    if "--reuse-core" in sys.argv:
+        env = (ROOT / ".venv").resolve()
+        if (Path(sys.prefix).resolve() != env or Path(sys.base_prefix).resolve() != (ROOT / "tools/python").resolve()
+                or sys.version_info[:2] != (3, 12) or not can_reuse_core(ROOT / "requirements.txt", env)):
+            return 1
     checks = {
         "python": platform.python_version(),
         "fastapi": bool(importlib.util.find_spec("fastapi")),

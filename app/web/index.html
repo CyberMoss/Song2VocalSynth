@@ -5,105 +5,159 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="在本机分离人声、提取旋律、校对歌词并导出歌声工程。">
   <title>声轨工坊</title>
-  <link rel="stylesheet" href="/assets/app.css?v=0.3.0-alpha.1-20261001">
-  <script src="/assets/app.js?v=0.3.0-alpha.1-20261001" defer></script>
+  <link rel="stylesheet" href="/assets/app.css?v=0.3.0-alpha.1-20261212.3">
+  <script src="/assets/app.js?v=0.3.0-alpha.1-20261212.3" defer></script>
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="/" data-i18n-aria-label="brand" aria-label="声轨工坊"><span class="brand-mark" aria-hidden="true">声</span><strong data-i18n="brand">声轨工坊</strong><span class="brand-sub">MIDIMIDI</span></a>
+    <a class="brand" href="/" data-i18n-aria-label="brand" aria-label="声轨工坊"><span class="brand-mark" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M4 12v4m5-9v14m5-18v22m5-16v10m5-7v4"/></svg></span><strong data-i18n="brand">声轨工坊</strong><span class="brand-sub">MIDIMIDI</span></a>
     <div class="topbar-actions">
       <span id="environment-status" class="environment-status" role="status"></span>
-      <button id="manage-models" class="text-button" type="button" data-i18n="manageModels">模型管理</button>
+      <button id="manage-models" class="text-button" type="button" aria-controls="model-setup" aria-expanded="false" data-i18n="manageModels">模型管理</button>
       <label><span class="sr-only" data-i18n="uiLanguage">界面语言</span><select id="ui-language" data-i18n-aria-label="uiLanguage" aria-label="界面语言"><option value="zh-CN">中文</option><option value="ja">日本語</option><option value="en">English</option></select></label>
     </div>
   </header>
   <main class="page">
     <div class="page-heading">
-      <div><p class="eyebrow" data-i18n="localOnly">文件仅在本机处理</p><h1 data-i18n="workspaceTitle">从歌曲，到演唱工程</h1></div>
+      <h1 data-i18n="workspaceTitle">从歌曲到演唱工程</h1>
+      <ol class="workflow" data-i18n-aria-label="workflowLabel" aria-label="处理步骤">
+        <li data-step="prepare" class="is-current"><span>1</span><b data-i18n="prepareSong">准备歌曲</b></li>
+        <li data-step="process"><span>2</span><b data-i18n="processingStep">自动处理</b></li>
+        <li data-step="result"><span>3</span><b data-i18n="reviewStep">校对与下载</b></li>
+      </ol>
       <button id="new-task" class="secondary-button" type="button" hidden data-i18n="newTask">新任务</button>
     </div>
-    <ol class="workflow" data-i18n-aria-label="workflowLabel" aria-label="处理步骤">
-      <li data-step="prepare" class="is-current"><span>01</span><b data-i18n="prepareSong">准备歌曲</b></li>
-      <li data-step="process"><span>02</span><b data-i18n="processingStep">自动处理</b></li>
-      <li data-step="result"><span>03</span><b data-i18n="reviewStep">校对与下载</b></li>
-    </ol>
     <p id="app-alert" class="notice notice-error" role="alert" hidden></p>
     <section id="model-setup" class="panel model-setup" hidden aria-labelledby="setup-title">
-      <div class="section-heading"><div><p class="eyebrow" data-i18n="setupEyebrow">只需准备一次</p><h2 id="setup-title" data-i18n="setupTitle">下载模型，开始创作</h2></div><span class="setup-size">≈ 2.75 GiB</span></div>
-      <p class="subtle" data-i18n="setupIntro">程序会自动准备所需环境和模型，无需寻找文件或配置目录。之后在本机处理歌曲。</p>
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow"><span data-i18n="setupEyebrow">只需准备一次</span> · <span class="setup-size">≈ 2.75 GiB</span></p>
+          <h2 id="setup-title">下载模型，开始创作</h2>
+        </div>
+        <button id="collapse-setup" type="button" class="panel-toggle" aria-controls="model-setup" aria-describedby="setup-title" data-i18n="collapse">收起</button>
+      </div>
+      <p id="setup-intro" class="subtle"></p>
       <div class="setup-models"><div><strong data-i18n="setupSeparation">人声分离</strong><span>Mel-Band RoFormer · MIT</span><small>≈ 871 MiB</small></div><div><strong data-i18n="setupGame">旋律识别</strong><span>GAME · CC BY-NC-SA 4.0</span><small>≈ 187 MiB</small></div><div><strong data-i18n="setupAlignment">歌词对齐</strong><span>Qwen3 ForcedAligner · Apache-2.0</span><small>≈ 1.71 GiB</small></div></div>
-      <p class="field-help" data-i18n="setupDiskHint">运行环境还需额外下载数 GB。文件保存在程序所在目录，升级时可继续使用。</p>
-      <label class="setup-consent"><input id="setup-consent" type="checkbox"><span data-i18n="setupConsent">我已了解 GAME 模型仅限符合其非商业许可的用途。</span></label>
       <a href="/model-terms" target="_blank" rel="noopener" class="text-button" data-i18n="setupReadTerms">阅读模型许可与下载来源</a>
-      <div class="setup-actions"><label class="inline-field"><span data-i18n="setupDevice">运行设备</span><select id="setup-device"><option value="auto" data-i18n="setupAuto">自动选择（推荐）</option><option value="cpu">CPU</option><option value="cuda">NVIDIA CUDA</option></select></label><button id="setup-start" type="button" class="primary-button" disabled data-i18n="setupStart">下载并准备</button><button id="setup-cancel" type="button" class="secondary-button" hidden data-i18n="setupCancel">暂停准备</button></div>
+      <details id="setup-options" open>
+        <summary class="disclosure-button" hidden>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 6h4m4 0h8M4 12h10m4 0h2M4 18h2m4 0h10"/>
+            <circle cx="10" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="18" r="2"/>
+          </svg>
+          <span data-i18n="setupMaintenance">修复或重新配置</span>
+        </summary>
+        <p class="field-help" data-i18n="setupDiskHint">连同运行环境和缓存，建议预留 20 GB。文件保存在程序目录，升级时可复用。</p>
+        <label class="setup-consent"><input id="setup-consent" type="checkbox"><span data-i18n="setupConsent">我已了解 GAME 模型仅限符合其非商业许可的用途。</span></label>
+        <div class="setup-actions"><label class="inline-field"><span data-i18n="setupDevice">运行设备</span><select id="setup-device"><option value="auto" data-i18n="setupAuto">自动选择（推荐）</option><option value="cpu">CPU</option><option value="cuda">NVIDIA CUDA</option></select></label><button id="setup-start" type="button" class="primary-button" disabled data-i18n="setupStart">下载并准备</button><button id="setup-cancel" type="button" class="secondary-button" hidden data-i18n="setupCancel">暂停准备</button></div>
+      </details>
       <div id="setup-progress-panel" hidden><p id="setup-status" role="status" aria-live="polite"></p><progress id="setup-progress" max="100" data-i18n-aria-label="setupProgressLabel" aria-label="模型下载进度"></progress><p id="setup-error" class="notice notice-error" role="alert" hidden></p><details><summary data-i18n="setupDetails">安装日志</summary><pre id="setup-log"></pre></details></div>
     </section>
     <div id="home-view" class="home-layout">
       <form id="job-form" class="panel input-card" novalidate>
-        <div class="section-heading"><h2 data-i18n="importSong">导入歌曲</h2><span class="subtle" data-i18n="lyricsOptional">歌词可选</span></div>
-        <label class="file-drop" id="audio-drop" for="audio-file" tabindex="0">
-          <input id="audio-file" name="audio" type="file" accept=".mp3,.wav,.flac,.m4a,.aac,.ogg">
-          <span class="file-drop-symbol" aria-hidden="true">↑</span>
+        <div class="section-heading"><h2 data-i18n="importSong">导入歌曲</h2><span class="subtle privacy"><svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="4" y="8" width="12" height="10" rx="2"/><path d="M6.5 8V6a3.5 3.5 0 017 0v2M10 12v2"/></svg><span data-i18n="localOnly">文件仅在本机处理</span></span></div>
+        <label class="file-drop" id="audio-drop" for="audio-file">
+          <input id="audio-file" aria-labelledby="audio-file-title audio-file-meta" aria-describedby="audio-error" name="audio" type="file" accept=".mp3,.wav,.flac,.m4a,.aac,.ogg">
+          <span class="file-drop-symbol" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 16V5l11-2v11M9 9l11-2"/><ellipse cx="6" cy="17" rx="3" ry="2.5"/><ellipse cx="17" cy="15" rx="3" ry="2.5"/></svg></span>
           <span class="file-drop-body"><strong id="audio-file-title">选择或拖入歌曲</strong><span id="audio-file-meta">MP3 / WAV / FLAC / M4A / AAC / OGG</span></span>
+          <svg class="drop-wave" aria-hidden="true" viewBox="0 0 190 52" stroke="currentColor" fill="none" stroke-width="3" stroke-linecap="round"><path d="M4 24v4M9 23v6M14 21v10M19 18v16M24 20v12M29 13v26M34 9v34M39 18v16M44 15v22M49 20v12M54 23v6M59 20v12M64 15v22M69 11v30M74 6v40M79 15v22M84 18v16M89 13v26M94 20v12M99 23v6M104 21v10M109 14v24M114 9v34M119 4v44M124 11v30M129 17v18M134 18v16M139 14v24M144 19v14M149 22v8M154 20v12M159 16v20M164 19v14M169 22v8M174 24v4M179 23v6M184 25v2"/></svg>
           <span class="file-drop-action" data-i18n="browse">浏览</span>
         </label>
-        <div class="lyric-heading"><label for="lyrics-text" class="field-label" data-i18n="lyrics">歌词</label><label class="inline-field"><span data-i18n="lyricLanguage">歌词语言</span><select id="lyric-language" name="lyric_language"><option value="auto" data-i18n="languageAuto">自动识别</option><option value="zh">中文</option><option value="ja">日本語</option><option value="en">English</option></select></label></div>
-        <textarea id="lyrics-text" name="lyrics" rows="7" data-i18n-placeholder="lyricsPlaceholder" spellcheck="false"></textarea>
-        <div class="lyric-footer"><label class="secondary-file-button" for="lyrics-file"><input id="lyrics-file" type="file" accept=".txt,.lrc,text/plain"><span data-i18n="readLyrics">读取 TXT / LRC</span></label><span id="lyrics-file-name" class="subtle"></span><span id="lyrics-count" class="subtle">0 字</span></div>
+        <p id="audio-error" class="field-error" role="alert" hidden></p>
+        <p id="draft-restored" class="field-help" role="status" hidden data-i18n="restoredInput"></p>
+        <div class="lyric-heading"><div><label for="lyrics-text" class="field-label" data-i18n="lyrics">歌词</label><span class="subtle" data-i18n="optional">可选</span></div>
+          <label class="secondary-file-button" for="lyrics-file"><input id="lyrics-file" type="file" accept=".txt,.lrc,text/plain"><span data-i18n="readLyrics">读取 TXT / LRC</span></label>
+          <label class="inline-field"><span data-i18n="lyricLanguage">歌词语言</span><select id="lyric-language" name="lyric_language"><option value="auto" data-i18n="languageAuto">自动识别</option><option value="zh">中文</option><option value="ja">日本語</option><option value="en">English</option></select></label></div>
+        <textarea id="lyrics-text" name="lyrics" rows="3" data-i18n-placeholder="lyricsPlaceholder" spellcheck="false"></textarea>
+        <div class="lyric-footer"><span id="lyrics-file-name" class="subtle"></span><span id="lyrics-count" class="subtle">0 字</span></div>
         <fieldset class="target-fieldset">
-          <legend class="field-label" data-i18n="exportTo">导出到</legend><p class="field-help" data-i18n="multiTarget">可同时选择多个目标软件</p>
+          <legend><span class="field-label" data-i18n="exportTo">导出格式</span><span class="subtle" data-i18n="multiTarget">可多选，另附人声、伴奏和节拍试听</span></legend>
           <div class="target-grid">
             <label class="target-option"><input type="checkbox" name="targets" value="midi" checked><span class="target-option-copy"><strong>MIDI</strong><small>MID</small></span></label>
             <label class="target-option"><input type="checkbox" name="targets" value="utau"><span class="target-option-copy"><strong>UTAU / OpenUtau</strong><small>USTX</small></span></label>
             <label class="target-option"><input type="checkbox" name="targets" value="vocaloid"><span class="target-option-copy"><strong>VOCALOID</strong><small>VPR · VSQX</small></span></label>
             <label class="target-option"><input type="checkbox" name="targets" value="synthv"><span class="target-option-copy"><strong>Synthesizer V</strong><small>SVP · S5P</small></span></label>
           </div>
-          <details class="format-more"><summary><span data-i18n="moreFormats">更多格式</span><span id="extra-target-count" class="subtle"></span></summary><div class="target-grid">
-            <label class="target-option"><input type="checkbox" name="targets" value="cevio"><span class="target-option-copy"><strong>CeVIO</strong><small>CCS</small></span></label>
-            <label class="target-option"><input type="checkbox" name="targets" value="ace"><span class="target-option-copy"><strong>ACE Studio</strong><small>UFData</small></span></label>
-            <label class="target-option"><input type="checkbox" name="targets" value="deepvocal"><span class="target-option-copy"><strong>DeepVocal</strong><small>DV</small></span></label>
-            <label class="target-option"><input type="checkbox" name="targets" value="voisona"><span class="target-option-copy"><strong>VoiSona</strong><small>TSSLN</small></span></label>
-            <label class="target-option"><input type="checkbox" name="targets" value="musicxml"><span class="target-option-copy"><strong>MusicXML</strong><small>乐谱 / Score</small></span></label>
-          </div></details>
+          <div class="format-settings">
+            <details class="format-more"><summary><span data-i18n="moreFormats">更多格式</span><span id="extra-target-count" class="subtle"></span></summary><div class="target-grid">
+              <label class="target-option"><input type="checkbox" name="targets" value="cevio"><span class="target-option-copy"><strong>CeVIO</strong><small>CCS</small></span></label>
+              <label class="target-option"><input type="checkbox" name="targets" value="ace"><span class="target-option-copy"><strong>ACE Studio</strong><small>UFData</small></span></label>
+              <label class="target-option"><input type="checkbox" name="targets" value="deepvocal"><span class="target-option-copy"><strong>DeepVocal</strong><small>DV</small></span></label>
+              <label class="target-option"><input type="checkbox" name="targets" value="voisona"><span class="target-option-copy"><strong>VoiSona</strong><small>TSSLN</small></span></label>
+              <label class="target-option"><input type="checkbox" name="targets" value="musicxml"><span class="target-option-copy"><strong>MusicXML</strong><small>乐谱 / Score</small></span></label>
+            </div></details>
+            <div class="initial-options"><label class="inline-field"><span data-i18n="quantization">音符量化</span><select id="initial-grid" aria-describedby="grid-help"><option value="none" data-i18n="noQuantization">不量化</option><option value="1/8">1/8</option><option value="1/16" selected>1/16</option><option value="1/32">1/32</option></select></label></div>
+          </div>
+          <span class="sr-only" id="grid-help" data-i18n="quantizeHint"></span>
+          <p id="target-error" class="field-error" role="alert" hidden></p>
         </fieldset>
-        <details class="advanced-options"><summary data-i18n="advancedOptions">导出设置</summary><label class="inline-field"><span data-i18n="quantization">音符量化</span><select id="initial-grid"><option value="none" data-i18n="noQuantization">不量化</option><option value="1/8">1/8</option><option value="1/16" selected>1/16</option><option value="1/32">1/32</option></select></label><p class="field-help" data-i18n="quantizeHint">让音符贴近节拍网格；完成后仍可修改。</p></details>
         <p id="form-error" class="notice notice-error" role="alert" hidden></p>
-        <div class="submit-row"><button id="submit-button" class="primary-button" type="submit"><span class="primary-button-label" data-i18n="start">开始转换</span><span aria-hidden="true">→</span></button><p class="subtle" data-i18n="timeHint">任务自动保存在本机，刷新后可以继续查看。</p></div>
+        <div class="submit-row"><button id="submit-button" disabled class="primary-button" type="submit"><span class="primary-button-label" data-i18n="start">开始转换</span><span aria-hidden="true">→</span></button><p class="subtle" data-i18n="timeHint">任务自动保存在本机，刷新后可以继续查看。</p></div>
       </form>
       <aside class="home-sidebar">
-        <section class="panel history-panel"><div class="section-heading"><h2 data-i18n="recentTasks">最近任务</h2><button id="refresh-history" class="text-button" type="button" data-i18n="refresh">刷新</button></div><p id="history-empty" class="subtle"></p><ul id="history-list" class="history-list"></ul><button id="more-history" class="text-button" type="button" hidden data-i18n="showMore">显示更多</button></section>
-        <section class="how-it-works"><h3 data-i18n="whatYouGet">你会得到</h3><ul><li data-i18n="getStems">独立的人声与伴奏</li><li data-i18n="getProject">可继续编辑的旋律与歌词</li><li data-i18n="getPreview">可试听、可纠正的节拍</li></ul><p class="subtle" data-i18n="draftHint">自动结果是工程初稿，导入目标软件后仍建议校对。</p><span class="output-label" data-i18n="outputLocation">输出位置</span><code id="output-path"></code></section>
+        <section class="panel history-panel" aria-labelledby="history-title">
+          <div class="section-heading">
+            <h2 id="history-title" data-i18n="recentTasks">最近任务</h2>
+            <div class="history-actions">
+              <button id="refresh-history" class="text-button" type="button" data-i18n="refresh">刷新</button>
+              <button id="toggle-history" class="panel-toggle" type="button" aria-expanded="true" aria-controls="history-content" aria-describedby="history-title" data-i18n="collapse">收起</button>
+            </div>
+          </div>
+          <div id="history-content">
+            <p id="history-empty" class="subtle"></p>
+            <ul id="history-list" class="history-list"></ul>
+            <button id="more-history" class="panel-toggle" type="button" aria-expanded="false" aria-controls="history-list" hidden>显示更多</button>
+          </div>
+        </section>
       </aside>
     </div>
     <section id="result-card" hidden>
-      <div class="result-heading"><div><p class="eyebrow" data-i18n="taskResult">任务结果</p><h2 id="song-summary"></h2></div><span id="status-badge" class="status-badge"></span></div>
-      <section class="panel progress-panel"><div class="progress-copy"><strong id="progress-stage"></strong><span id="progress-percent">0%</span><span id="job-elapsed" class="subtle"></span></div><div id="progress-track" class="progress-track" role="progressbar" data-i18n-aria-label="taskProgressLabel" aria-label="任务进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="progress-bar"></span></div><div class="progress-footer"><p id="job-message" role="status"></p><button id="cancel-job" class="secondary-button" type="button" data-i18n="cancelTask">取消任务</button><button id="retry-job" class="primary-button" type="button" hidden data-i18n="retryTask">重新处理</button></div></section>
+      <div class="result-heading"><div><h2 id="song-summary"></h2></div><span id="status-badge" class="status-badge"></span></div>
+      <section class="panel progress-panel"><div class="progress-copy"><strong id="progress-stage"></strong><span id="progress-percent">0%</span><span id="stage-progress"></span><span id="job-elapsed" class="subtle"></span></div><div id="progress-track" class="progress-track" role="progressbar" data-i18n-aria-label="taskProgressLabel" aria-label="任务进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="progress-bar"></span></div><div class="progress-footer"><p id="job-message" role="status"></p><button id="cancel-job" class="secondary-button" type="button" data-i18n="cancelTask">取消任务</button><button id="retry-job" class="primary-button" type="button" hidden data-i18n="retryTask">重新处理</button><button id="replace-file" class="secondary-button" type="button" hidden data-i18n="replaceFile"></button></div></section>
+      <div id="unavailable" class="notice notice-warning" hidden><span data-i18n="unavailable"></span><button id="read-again" type="button" data-i18n="refresh"></button></div>
       <p id="operation-error" class="notice notice-error" role="alert" hidden></p>
       <div id="result-content" hidden>
-        <div class="metrics-grid"><div><span data-i18n="tempo">速度</span><strong id="metric-bpm">—</strong><small>BPM</small></div><div><span data-i18n="melody">旋律</span><strong id="metric-notes">—</strong><small data-i18n="notesUnit">个音符</small></div><div><span data-i18n="lyrics">歌词</span><strong id="metric-lyrics">—</strong><small id="metric-lyrics-detail"></small></div></div>
+        <div class="metrics-grid"><div><span data-i18n="tempo">速度</span><strong id="metric-bpm">—</strong><small>BPM</small></div><div><span data-i18n="melody">旋律</span><strong id="metric-notes">—</strong><small data-i18n="notesUnit">个音符</small></div><div><span data-i18n="lyrics">歌词</span><strong id="metric-lyrics">—</strong><small id="metric-lyrics-detail"></small>
+          <button type="button" id="edit-notes" class="text-button" data-i18n="reviewLyrics">校对歌词</button>
+          <button type="button" id="jump-exports" class="text-button" data-i18n="viewExports">查看导出</button>
+        </div></div>
         <div id="quality-notice" class="notice notice-warning" hidden><span id="quality-text"></span><button id="review-lyrics" class="text-button" type="button" data-i18n="reviewLyrics">校对歌词</button></div>
         <div class="results-layout">
           <div class="editing-column">
             <section id="preview-section" class="panel">
               <div class="section-heading"><div><h3 data-i18n="previewTitle">人声与节拍试听</h3><p id="preview-description" class="subtle"></p></div><span id="playback-position" class="time-readout"></span></div>
-              <div class="waveform-wrap"><canvas id="waveform" height="112" role="img" data-i18n-aria-label="waveformLabel" aria-label="整首歌的人声波形"></canvas><div class="waveform-scale"><span>0:00</span><span id="song-duration">—</span></div></div>
+              <audio id="preview-player" controls preload="metadata"></audio>
+              <div class="waveform-wrap"><canvas id="waveform" height="84" role="img" data-i18n-aria-label="waveformLabel" aria-label="整首歌的人声波形"></canvas><div class="waveform-scale"><span>0:00</span><span id="song-duration">—</span></div></div>
               <p class="field-help" data-i18n="waveformHint">点击波形选择片段，再点“更新试听”；也可直接输入起点。</p>
               <div class="preview-fields" id="preview-range-controls"><label><span data-i18n="previewStart">试听起点（秒）</span><input id="preview-start" type="number" min="0" step="0.1"></label><label><span data-i18n="previewLength">片段长度</span><select id="preview-length"><option value="18">18 s</option><option value="30">30 s</option><option value="45">45 s</option><option value="60">60 s</option></select></label><button id="apply-preview" class="secondary-button" type="button" data-i18n="updatePreview">更新试听</button></div>
-              <audio id="preview-player" controls preload="metadata"></audio>
               <div id="beat-controls">
                 <div class="control-row"><span class="control-label" data-i18n="beatPlan">节拍方案</span><div id="candidate-buttons" class="button-row"></div></div>
                 <div class="control-row"><span class="control-label" data-i18n="quickAdjust">快速调整</span><div class="button-row"><button type="button" data-beat-action="half" data-i18n="half">慢一倍</button><button type="button" data-beat-action="double" data-i18n="double">快一倍</button><button type="button" data-beat-action="earlier" data-i18n="earlier">整体提前</button><button type="button" data-beat-action="later" data-i18n="later">整体延后</button></div></div>
-                <button id="first-beat-button" class="text-button" type="button" data-beat-action="first_beat" data-i18n="setFirstBeat">将当前播放位置设为第一拍</button>
+                <div class="beat-tools"><span id="first-beat-time" class="subtle"></span><button id="first-beat-button" class="text-button" type="button" data-beat-action="first_beat" data-i18n="setFirstBeat">将当前播放位置设为第一拍</button>
+                  <button id="undo-beat" class="text-button" type="button" data-beat-action="undo" data-i18n="undoBeat" disabled></button>
+                  <button class="text-button" type="button" data-beat-action="reset" data-i18n="resetBeat"></button>
+                </div>
                 <details class="advanced-options"><summary data-i18n="customBeat">精确设置</summary><div class="preview-fields"><label><span>BPM</span><input id="custom-bpm" type="number" min="20" max="360" step="0.001"></label><label><span data-i18n="firstBeatSeconds">首拍（原曲秒）</span><input id="custom-first-beat" type="number" min="0" step="0.001"></label><button type="button" class="secondary-button" data-beat-action="custom" data-i18n="applyCustomBeat">应用并重新导出</button></div><div class="quantize-row"><label class="inline-field"><span data-i18n="quantization">音符量化</span><select id="result-grid"><option value="none" data-i18n="noQuantization">不量化</option><option value="1/8">1/8</option><option value="1/16">1/16</option><option value="1/32">1/32</option></select></label><button type="button" class="text-button" data-beat-action="quantize" data-i18n="applyQuantization">应用量化</button></div></details>
               </div>
               <p id="beat-feedback" class="feedback" role="status"></p>
             </section>
-            <details id="lyric-review" class="panel lyric-review"><summary><span data-i18n="reviewLyrics">校对歌词</span><span id="lyric-review-count" class="subtle"></span></summary><p class="subtle" data-i18n="lyricReviewHint">试听音符附近的片段，修改歌词后保存。连音使用 “-”。</p><div id="unmatched-tokens" class="token-list"></div><form id="note-search-form" class="note-search"><label><span class="sr-only" data-i18n="searchLyrics">搜索歌词</span><input id="note-search" type="search" data-i18n-placeholder="searchLyrics"></label><button type="submit" class="secondary-button" data-i18n="search">搜索</button><button id="save-lyrics" type="button" class="primary-button" disabled data-i18n="saveLyrics">保存并重新导出</button></form><p id="notes-feedback" class="feedback" role="status"></p><div id="notes-list" class="notes-list"></div><div class="note-pagination"><button id="notes-prev" type="button" class="text-button" data-i18n="previous">上一页</button><span id="notes-page" class="subtle"></span><button id="notes-next" type="button" class="text-button" data-i18n="next">下一页</button></div></details>
+            <details id="lyric-review" class="panel lyric-review"><summary><span data-i18n="reviewLyrics">校对歌词</span><span id="lyric-review-count" class="subtle"></span></summary><p class="subtle" data-i18n="lyricReviewHint">试听音符附近的片段，修改歌词后保存。连音使用 “-”。</p><div id="unmatched-tokens" class="token-list"></div><audio id="note-player" preload="none"></audio>
+              <div class="note-tools"><form id="note-search-form" class="note-search"><label><span class="sr-only" data-i18n="searchLyrics">搜索歌词</span><input id="note-search" type="search" data-i18n-placeholder="searchLyrics"></label><button type="submit" class="secondary-button" data-i18n="search">搜索</button><button id="save-lyrics" type="button" class="primary-button" disabled data-i18n="saveLyrics">保存并重新导出</button></form><label class="inline-field loop-option"><input id="loop-note" type="checkbox"><span data-i18n="loopNote"></span></label><p id="notes-feedback" class="feedback" role="status"></p></div><div id="notes-list" class="notes-list"></div><div class="note-pagination"><button id="notes-prev" type="button" class="text-button" data-i18n="previous">上一页</button><span id="notes-page" class="subtle"></span><button id="notes-next" type="button" class="text-button" data-i18n="next">下一页</button></div></details>
           </div>
-          <aside class="panel exports-panel"><div class="section-heading"><div><h3 data-i18n="exports">导出文件</h3><p id="exports-summary" class="subtle"></p></div></div><button id="download-all" class="primary-button" type="button" data-i18n="downloadAll">下载全部</button><div id="export-list"></div><ul id="job-warnings" class="file-warnings"></ul></aside>
+          <aside class="panel exports-panel" id="exports-panel" tabindex="-1"><div class="section-heading"><div><h3 data-i18n="exports">导出文件</h3><p id="exports-summary" class="subtle"></p></div></div><p id="export-draft" class="notice notice-warning" role="status" hidden></p><button id="download-all" class="primary-button" type="button" data-i18n="downloadAll">下载全部</button>
+            <button id="download-previous" class="text-button" type="button" hidden data-i18n="previousVersion"></button>
+            <p class="subtle export-hint" data-i18n="draftHint">工程可继续编辑，导入后建议校对旋律和歌词。</p>
+            <details id="output-location" hidden>
+              <summary class="disclosure-button" data-i18n="outputLocation">输出位置</summary>
+              <code id="output-path"></code>
+              <button type="button" class="text-button" id="copy-path" data-i18n="copyPath">复制路径</button>
+              <span class="subtle" id="copy-status" role="status"></span>
+            </details>
+            <details id="add-formats"><summary class="disclosure-button" data-i18n="addFormats"></summary><div id="format-choices" class="target-grid"></div><button type="button" id="export-more" class="secondary-button" data-i18n="exportMore" disabled></button></details>
+            <div id="export-list"></div><ul id="job-warnings" class="file-warnings"></ul></aside>
         </div>
       </div>
-      <details class="log-panel"><summary><span data-i18n="logs">处理日志</span><span id="job-id-label" class="subtle"></span></summary><pre id="job-log"></pre></details>
+      <details class="log-panel"><summary><span data-i18n="logs">处理日志</span><span id="job-id-label" class="subtle"></span></summary><a id="diagnostic" class="text-button" data-i18n="diagnostics" download></a><pre id="job-log"></pre></details>
     </section>
     <footer><span data-i18n="localOnly">文件仅在本机处理</span><span>© 2026 CyberMoss · <a href="/license" target="_blank" rel="noopener">GPL-3.0-only</a> · <a href="/third-party-notices" target="_blank" rel="noopener" data-i18n="thirdParty">第三方声明</a> · <a href="/model-terms" target="_blank" rel="noopener" data-i18n="modelTerms">模型许可</a> · <span data-i18n="noWarranty">不提供担保</span></span></footer>
   </main>
